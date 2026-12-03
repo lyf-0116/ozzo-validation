@@ -114,6 +114,9 @@ func missingKeyError(rules []Rule) error {
 		if s, ok := rule.(skipRule); ok && s.skip {
 			break
 		}
+		if o, ok := rule.(overrideRule); ok {
+			return missingKeyError(o.rules)
+		}
 		if r, ok := rule.(missingKeyErrorer); ok {
 			if err := r.missingKeyError(); err != nil {
 				return err
@@ -121,14 +124,6 @@ func missingKeyError(rules []Rule) error {
 		}
 	}
 	return ErrKeyMissing
-}
-
-// validateWithOptionalContext calls ValidateWithContext if ctx is set, or Validate otherwise.
-func validateWithOptionalContext(ctx context.Context, value interface{}, rules ...Rule) error {
-	if ctx == nil {
-		return Validate(value, rules...)
-	}
-	return ValidateWithContext(ctx, value, rules...)
 }
 
 // ValidateWithContext checks if the given value is valid or not.
@@ -209,6 +204,20 @@ func OptionalKey(key interface{}, rules ...Rule) *KeyRules {
 func (r *KeyRules) Optional() *KeyRules {
 	r.optional = true
 	return r
+}
+
+// Override returns a copy of the key rules with the given rules replacing the original ones.
+// The receiver is not modified, so a shared KeyRules can be reused across map validations while
+// a per-call override is derived where needed.
+func (r *KeyRules) Override(rules ...Rule) *KeyRules {
+	if r == nil {
+		return nil
+	}
+	return &KeyRules{
+		key:      r.key,
+		optional: r.optional,
+		rules:    withOverride(r.rules, rules),
+	}
 }
 
 // getErrorKeyName returns the name that should be used to represent the validation error of a map key.

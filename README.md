@@ -532,6 +532,43 @@ fmt.Println(err)
 // Emails: (1: must be a valid email address.).
 ```
 
+#### Overriding Rules Per Request
+
+A `FieldRules` value can be reused across requests. `Override` derives a new rule set for one
+call without modifying the original, which is useful when an endpoint has different required
+rules from the rest of the application:
+
+```go
+type User struct {
+	Name  string
+	Email string
+}
+
+// Built once and shared by every request.
+var emailRules = []validation.Rule{validation.Required, is.EmailFormat}
+
+func validateUser(user *User, emailOptional bool) error {
+	email := validation.Field(&user.Email, emailRules...)
+	if emailOptional {
+		// An empty email is allowed; a non-empty email still has to be valid.
+		email = email.Override(validation.When(user.Email != "", is.EmailFormat))
+	}
+	return validation.ValidateStruct(user,
+		validation.Field(&user.Name, validation.Required),
+		email,
+	)
+}
+```
+
+`emailRules` still requires a non-empty email after the optional field has been derived, so
+another caller using the same rule slice is not affected. `KeyRules`, `EachRule`,
+`EachUntilFirstErrorRule` and `WhenRule` also have an `Override` method; they copy their rule
+slice instead of appending to a backing array shared with other copies.
+
+The `validation.Override(rules...)` rule applies the same replacement in a manually assembled
+rule list. It replaces the rules that follow it; a `Skip` before it still stops validation
+first, while rules in the replacement list, including a `Skip`, are applied normally.
+
 ### Pointers
 
 When a value being validated is a pointer, most validation rules will validate the actual value pointed to by the pointer.

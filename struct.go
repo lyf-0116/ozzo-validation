@@ -93,12 +93,7 @@ func ValidateStructWithContext(ctx context.Context, structPtr interface{}, field
 		if ft == nil {
 			return NewInternalError(ErrFieldNotFound(i))
 		}
-		var err error
-		if ctx == nil {
-			err = Validate(fv.Elem().Interface(), fr.rules...)
-		} else {
-			err = ValidateWithContext(ctx, fv.Elem().Interface(), fr.rules...)
-		}
+		err := validateWithOptionalContext(ctx, fv.Elem().Interface(), fr.rules...)
 		if err != nil {
 			if ie, ok := err.(InternalError); ok && ie.InternalError() != nil {
 				return err
@@ -128,6 +123,19 @@ func Field(fieldPtr interface{}, rules ...Rule) *FieldRules {
 	return &FieldRules{
 		fieldPtr: fieldPtr,
 		rules:    rules,
+	}
+}
+
+// Override returns a copy of the field rules with the given rules replacing the original ones.
+// The receiver is not modified, so a shared FieldRules can be reused for every request while a
+// per-request override is derived for the calls that need it.
+func (fr *FieldRules) Override(rules ...Rule) *FieldRules {
+	if fr == nil {
+		return nil
+	}
+	return &FieldRules{
+		fieldPtr: fr.fieldPtr,
+		rules:    withOverride(fr.rules, rules),
 	}
 }
 

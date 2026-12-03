@@ -5,6 +5,15 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+- `Override`: derive a rule set for one validation call without modifying the shared
+  `FieldRules` or `KeyRules`. `EachRule`, `EachUntilFirstErrorRule` and `WhenRule` expose the
+  same method and copy their rule slices, so an override cannot write into another copy's
+  backing array. Both `Validate` and `ValidateWithContext` use the same override-aware rule
+  loop; `Skip` and the missing-key error scan keep their existing precedence.
+
 ## [4.5.0] - 2026-10-27
 
 This release restores the v4.3.0 behavior that v4.4.0 changed for empty values. It adds explicit opt-ins for the

@@ -25,6 +25,14 @@ type EachRule struct {
 	rules []Rule
 }
 
+// Override returns a copy of the rule with the given rules replacing the original element rules.
+// EachRule is a value type whose rules slice may be shared with other copies, so the derived copy
+// must not append into that slice in place.
+func (r EachRule) Override(rules ...Rule) EachRule {
+	r.rules = withOverride(r.rules, rules)
+	return r
+}
+
 // Validate loops through the given iterable and calls the Ozzo Validate() method for each value.
 func (r EachRule) Validate(value interface{}) error {
 	return r.ValidateWithContext(nil, value)
@@ -39,12 +47,7 @@ func (r EachRule) ValidateWithContext(ctx context.Context, value interface{}) er
 	case reflect.Map:
 		for _, k := range v.MapKeys() {
 			val := getIterableInterface(v.MapIndex(k))
-			var err error
-			if ctx == nil {
-				err = Validate(val, r.rules...)
-			} else {
-				err = ValidateWithContext(ctx, val, r.rules...)
-			}
+			err := validateWithOptionalContext(ctx, val, r.rules...)
 			if err != nil {
 				errs[getIterableString(k)] = err
 			}
@@ -52,12 +55,7 @@ func (r EachRule) ValidateWithContext(ctx context.Context, value interface{}) er
 	case reflect.Slice, reflect.Array:
 		for i := 0; i < v.Len(); i++ {
 			val := getIterableInterface(v.Index(i))
-			var err error
-			if ctx == nil {
-				err = Validate(val, r.rules...)
-			} else {
-				err = ValidateWithContext(ctx, val, r.rules...)
-			}
+			err := validateWithOptionalContext(ctx, val, r.rules...)
 			if err != nil {
 				errs[strconv.Itoa(i)] = err
 			}

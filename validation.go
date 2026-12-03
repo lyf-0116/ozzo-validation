@@ -57,6 +57,56 @@ var (
 	validatableWithContextType = reflect.TypeOf((*ValidatableWithContext)(nil)).Elem()
 )
 
+// Override returns a rule that replaces the rules following it with the given rules.
+//
+// The replacement rules are validated as if they were the complete rule list for the value:
+// once the override is reached, the remaining original rules are ignored and the value's own
+// Validate method is called after the replacement rules pass, unless a Skip rule in the
+// replacement list stops validation first.
+//
+// Override is meant to be placed before the rules it replaces. The methods on FieldRules,
+// KeyRules, EachRule, EachUntilFirstErrorRule and WhenRule do that for you and leave the
+// original rule set untouched, so a derived override can be used for one call without
+// affecting other callers that reuse the same rule set.
+func Override(rules ...Rule) Rule {
+	return overrideRule{rules: cloneRules(rules)}
+}
+
+type overrideRule struct {
+	rules []Rule
+}
+
+// Validate implements Rule for callers that invoke an override rule directly.
+func (r overrideRule) Validate(value interface{}) error {
+	return Validate(value, r.rules...)
+}
+
+// ValidateWithContext implements RuleWithContext for callers that invoke an override rule directly.
+func (r overrideRule) ValidateWithContext(ctx context.Context, value interface{}) error {
+	return ValidateWithContext(ctx, value, r.rules...)
+}
+
+// cloneRules copies rules into a new backing array. Rule containers are values that may share
+// their rules slice with copies; appending to a shared slice in place would write into the
+// original container when there is spare capacity.
+func cloneRules(rules []Rule) []Rule {
+	if rules == nil {
+		return nil
+	}
+	cloned := make([]Rule, len(rules))
+	copy(cloned, rules)
+	return cloned
+}
+
+// withOverride returns a new rule slice that starts with an override carrier followed by the
+// original rules. The original rules stay in the slice for callers that inspect the rule list;
+// validation replaces them once it reaches the carrier.
+func withOverride(rules []Rule, overrides []Rule) []Rule {
+	derived := make([]Rule, 0, len(rules)+1)
+	derived = append(derived, Override(overrides...))
+	return append(derived, rules...)
+}
+
 // Validate validates the given value and returns the validation error, if any.
 //
 // Validate performs validation using the following steps:
@@ -66,38 +116,7 @@ var (
 //  3. If the value being validated is a map/slice/array, and the element type implements `Validatable`,
 //     for each element call the element value's `Validate()`. Return with the validation result.
 func Validate(value interface{}, rules ...Rule) error {
-	for _, rule := range rules {
-		if s, ok := rule.(skipRule); ok && s.skip {
-			return nil
-		}
-		if err := rule.Validate(value); err != nil {
-			return err
-		}
-	}
-
-	rv := reflect.ValueOf(value)
-	if (rv.Kind() == reflect.Ptr || rv.Kind() == reflect.Interface) && rv.IsNil() {
-		return nil
-	}
-
-	if v, ok := value.(Validatable); ok {
-		return v.Validate()
-	}
-
-	switch rv.Kind() {
-	case reflect.Map:
-		if rv.Type().Elem().Implements(validatableType) {
-			return validateMap(rv)
-		}
-	case reflect.Slice, reflect.Array:
-		if rv.Type().Elem().Implements(validatableType) {
-			return validateSlice(rv)
-		}
-	case reflect.Ptr, reflect.Interface:
-		return Validate(rv.Elem().Interface())
-	}
-
-	return nil
+	return validate(nil, false, value, rules...)
 }
 
 // ValidateWithContext validates the given value with the given context and returns the validation error, if any.
@@ -114,12 +133,25 @@ func Validate(value interface{}, rules ...Rule) error {
 //  5. If the value being validated is a map/slice/array, and the element type implements `Validatable`,
 //     for each element call the element value's `Validate()`. Return with the validation result.
 func ValidateWithContext(ctx context.Context, value interface{}, rules ...Rule) error {
+	return validate(ctx, true, value, rules...)
+}
+
+// validate is the common rule loop behind Validate and ValidateWithContext. withContext selects
+// the context-aware rule and value interfaces; ctx may still be nil when withContext is true.
+func validate(ctx context.Context, withContext bool, value interface{}, rules ...Rule) error {
 	for _, rule := range rules {
 		if s, ok := rule.(skipRule); ok && s.skip {
 			return nil
 		}
-		if rc, ok := rule.(RuleWithContext); ok {
-			if err := rc.ValidateWithContext(ctx, value); err != nil {
+		if o, ok := rule.(overrideRule); ok {
+			return validate(ctx, withContext, value, o.rules...)
+		}
+		if withContext {
+			if rc, ok := rule.(RuleWithContext); ok {
+				if err := rc.ValidateWithContext(ctx, value); err != nil {
+					return err
+				}
+			} else if err := rule.Validate(value); err != nil {
 				return err
 			}
 		} else if err := rule.Validate(value); err != nil {
@@ -132,8 +164,10 @@ func ValidateWithContext(ctx context.Context, value interface{}, rules ...Rule) 
 		return nil
 	}
 
-	if v, ok := value.(ValidatableWithContext); ok {
-		return v.ValidateWithContext(ctx)
+	if withContext {
+		if v, ok := value.(ValidatableWithContext); ok {
+			return v.ValidateWithContext(ctx)
+		}
 	}
 
 	if v, ok := value.(Validatable); ok {
@@ -142,24 +176,33 @@ func ValidateWithContext(ctx context.Context, value interface{}, rules ...Rule) 
 
 	switch rv.Kind() {
 	case reflect.Map:
-		if rv.Type().Elem().Implements(validatableWithContextType) {
+		if withContext && rv.Type().Elem().Implements(validatableWithContextType) {
 			return validateMapWithContext(ctx, rv)
 		}
 		if rv.Type().Elem().Implements(validatableType) {
 			return validateMap(rv)
 		}
 	case reflect.Slice, reflect.Array:
-		if rv.Type().Elem().Implements(validatableWithContextType) {
+		if withContext && rv.Type().Elem().Implements(validatableWithContextType) {
 			return validateSliceWithContext(ctx, rv)
 		}
 		if rv.Type().Elem().Implements(validatableType) {
 			return validateSlice(rv)
 		}
 	case reflect.Ptr, reflect.Interface:
-		return ValidateWithContext(ctx, rv.Elem().Interface())
+		return validate(ctx, withContext, rv.Elem().Interface())
 	}
 
 	return nil
+}
+
+// validateWithOptionalContext picks the context-aware entry point only when a context is set.
+// Callers that have no context still go through the same override-aware rule loop.
+func validateWithOptionalContext(ctx context.Context, value interface{}, rules ...Rule) error {
+	if ctx == nil {
+		return Validate(value, rules...)
+	}
+	return ValidateWithContext(ctx, value, rules...)
 }
 
 // validateMap validates a map of validatable elements

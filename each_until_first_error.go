@@ -27,6 +27,12 @@ type EachUntilFirstErrorRule struct {
 	rules []Rule
 }
 
+// Override returns a copy of the rule with the given rules replacing the original item rules.
+func (r EachUntilFirstErrorRule) Override(rules ...Rule) EachUntilFirstErrorRule {
+	r.rules = withOverride(r.rules, rules)
+	return r
+}
+
 // Validate loops through the given iterable and validates each value, stopping at the first error.
 func (r EachUntilFirstErrorRule) Validate(value interface{}) error {
 	return r.ValidateWithContext(nil, value)
@@ -42,12 +48,7 @@ func (r EachUntilFirstErrorRule) ValidateWithContext(ctx context.Context, value 
 	case reflect.Map:
 		for _, k := range v.MapKeys() {
 			val := getIterableInterface(v.MapIndex(k))
-			var err error
-			if ctx == nil {
-				err = Validate(val, r.rules...)
-			} else {
-				err = ValidateWithContext(ctx, val, r.rules...)
-			}
+			err := validateWithOptionalContext(ctx, val, r.rules...)
 			if err != nil {
 				errs[getIterableString(k)] = err
 				break
@@ -56,12 +57,7 @@ func (r EachUntilFirstErrorRule) ValidateWithContext(ctx context.Context, value 
 	case reflect.Slice, reflect.Array:
 		for i := 0; i < v.Len(); i++ {
 			val := getIterableInterface(v.Index(i))
-			var err error
-			if ctx == nil {
-				err = Validate(val, r.rules...)
-			} else {
-				err = ValidateWithContext(ctx, val, r.rules...)
-			}
+			err := validateWithOptionalContext(ctx, val, r.rules...)
 			if err != nil {
 				errs[strconv.Itoa(i)] = err
 				break

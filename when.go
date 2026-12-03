@@ -18,6 +18,19 @@ type WhenRule struct {
 	elseRules []Rule
 }
 
+// Override returns a copy of the rule with the given rules replacing the rules of the branch
+// selected by the condition. The other branch is copied but otherwise left unchanged.
+func (r WhenRule) Override(rules ...Rule) WhenRule {
+	r.rules = cloneRules(r.rules)
+	r.elseRules = cloneRules(r.elseRules)
+	if r.condition {
+		r.rules = withOverride(r.rules, rules)
+	} else {
+		r.elseRules = withOverride(r.elseRules, rules)
+	}
+	return r
+}
+
 // Validate checks if the condition is true and if so, it validates the value using the specified rules.
 func (r WhenRule) Validate(value interface{}) error {
 	return r.ValidateWithContext(nil, value)
@@ -26,16 +39,10 @@ func (r WhenRule) Validate(value interface{}) error {
 // ValidateWithContext checks if the condition is true and if so, it validates the value using the specified rules.
 func (r WhenRule) ValidateWithContext(ctx context.Context, value interface{}) error {
 	if r.condition {
-		if ctx == nil {
-			return Validate(value, r.rules...)
-		}
-		return ValidateWithContext(ctx, value, r.rules...)
+		return validateWithOptionalContext(ctx, value, r.rules...)
 	}
 
-	if ctx == nil {
-		return Validate(value, r.elseRules...)
-	}
-	return ValidateWithContext(ctx, value, r.elseRules...)
+	return validateWithOptionalContext(ctx, value, r.elseRules...)
 }
 
 // Else returns a validation rule that executes the given list of rules when the condition is false.
