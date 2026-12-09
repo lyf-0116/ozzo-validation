@@ -26,7 +26,9 @@ func TestEach(t *testing.T) {
 		{"t6", map[string]map[string]string{"": nil}, ": cannot be blank."},
 		{"t7", map[interface{}]interface{}{}, ""},
 		{"t8", map[interface{}]interface{}{"key1": struct{ foo string }{"foo"}}, ""},
-		{"t9", map[interface{}]interface{}{nil: "", "": "", "key1": nil}, ": cannot be blank; key1: cannot be blank."},
+		// A nil interface key and the empty string key are distinct business keys and
+		// must keep separate error entries; their path segments render as "<nil>" and "".
+		{"t9", map[interface{}]interface{}{nil: "", "": "", "key1": nil}, ": cannot be blank; <nil>: cannot be blank; key1: cannot be blank."},
 		{"t10", []string{"value1", "value2", "value3"}, ""},
 		{"t11", []string{"", "value2", ""}, "0: cannot be blank; 2: cannot be blank."},
 		{"t12", []interface{}{struct{ foo string }{"foo"}}, ""},

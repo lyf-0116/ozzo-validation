@@ -7,6 +7,7 @@ package validation
 import (
 	"context"
 	"errors"
+	"fmt"
 	"reflect"
 	"strconv"
 )
@@ -84,14 +85,12 @@ func getIterableInterface(value reflect.Value) interface{} {
 	}
 }
 
-func getIterableString(value reflect.Value) string {
-	switch value.Kind() {
-	case reflect.Ptr, reflect.Interface:
-		if value.IsNil() {
-			return ""
-		}
-		return value.Elem().String()
-	default:
-		return value.String()
-	}
+// getIterableString renders a map key as the Errors key used for its validation
+// result. It formats the key value itself with fmt, matching the map key naming of
+// Validate's map path and MapRule. Calling reflect.Value.String() instead returns
+// "<Type Value>" for every non-string key (so all integer keys of one map collapsed
+// into a single error entry) and renders a nil interface key as "", colliding with
+// the empty string key.
+func getIterableString(key reflect.Value) string {
+	return fmt.Sprintf("%v", key.Interface())
 }
